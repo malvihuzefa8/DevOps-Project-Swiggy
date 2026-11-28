@@ -1,23 +1,23 @@
-# Using Node.js 16 as the base image
-FROM node:16
-
-# Setting up the working directory
+# Stage 1: Build the React application
+FROM node:20-alpine AS builder
 WORKDIR /app
 
-# Copying the package.json and package-lock.json files to the working directory
+# Copy package files and install exact dependencies
 COPY package*.json ./
+RUN npm ci
 
-# Installation of npm dependency
-RUN npm install
-
-# Copy the application code
+# Copy source code and build production bundle
 COPY . .
-
-# Buildinf of the React app
 RUN npm run build
 
-# Expose port 3000 to access app
-EXPOSE 3000
+# Stage 2: Serve static files with lightweight Nginx
+FROM nginx:alpine
 
-# Start your Node.js server
-CMD ["npm", "start"]
+# Copy built files from Stage 1 to Nginx web root
+# (Use /app/dist instead of /app/build if you are using Vite)
+COPY --from=builder /app/build /usr/share/nginx/html
+
+# Expose port 80 (default Nginx port)
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
