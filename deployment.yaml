@@ -16,7 +16,8 @@ spec:
         - name: dockerhub-secret
       containers:
         - name: swiggy
-          image: huzefa2612/k8s-project-repo:swiggy-v1
+          image: huzefa2612/k8s-project-repo:swiggy
+          imagePullPolicy: Always
           ports:
             - containerPort: 3000
 ---
@@ -30,5 +31,5 @@ spec:
     app: swiggy
   ports:
     - port: 80
-      targetPort: 80
+      targetPort: 3000
       nodePort: 30007
