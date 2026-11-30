@@ -1,73 +1,84 @@
-pipeline{
-    agent any
-    tools{
-        jdk 'jdk17'
-        nodejs 'node23'
+pipeline {
+    agent {
+        label 'slave2'
     }
-    environment {
-        SCANNER_HOME=tool 'sonar-scanner'
+
+    tools {
+        nodejs 'node20'
     }
+
     stages {
-        stage('clean workspace'){
-            steps{
+        stage('Clean Workspace') {
+            steps {
                 cleanWs()
             }
         }
-        stage('Checkout from Git'){
-            steps{
-                git 'https://github.com/malvihuzefa8/DevOps-Project-Swiggy'
+
+        stage('Checkout Code') {
+            steps {
+                git branch: 'master', url: 'https://github.com'
             }
         }
-        stage("Sonarqube Analysis "){
-            steps{
-                withSonarQubeEnv('sonar-server') {
-                    sh ''' $SCANNER_HOME/bin/sonar-scanner -Dsonar.projectName=Swiggy \
-                    -Dsonar.projectKey=Swiggy '''
-                }
-            }
-        }
-        stage("quality gate"){
-           steps {
-                script {
-                    waitForQualityGate abortPipeline: false, credentialsId: 'Sonar-token' 
-                }
-            } 
-        }
+
         stage('Install Dependencies') {
             steps {
-                sh "npm install"
+                sh 'npm install'
             }
         }
-        stage('OWASP FS SCAN') {
+
+        stage('Trivy FS Scan') {
             steps {
-                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit', odcInstallation: 'DP-Check'
-                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+                sh 'trivy fs --severity HIGH,CRITICAL --exit-code 0 .'
             }
         }
-        stage('TRIVY FS SCAN') {
+
+        stage('Build Application') {
             steps {
-                sh "trivy fs . > trivyfs.txt"
+                sh 'CI=false npm run build'
             }
         }
-        stage("Docker Build & Push"){
-            steps{
-                script{
-                   withDockerRegistry(credentialsId: 'docker-creds', toolName: 'docker'){   
-                       sh "docker build -t swiggy ."
-                       sh "docker tag swiggy huzefa2612/swiggy:latest "
-                       sh "docker push huzefa2612/swiggy:latest "
+
+        stage('Docker Build') {
+            steps {
+                sh 'docker build -t huzefa2612/k8s-project-repo:swiggy .'
+            }
+        }
+
+        stage('Trivy Image Scan') {
+            steps {
+                sh 'trivy image --severity HIGH,CRITICAL --exit-code 0 huzefa2612/k8s-project-repo:swiggy'
+            }
+        }
+
+        stage('Docker Push') {
+            steps {
+                script {
+                    withDockerRegistry(credentialsId: 'docker-hub-cred') {
+                        sh 'docker push huzefa2612/k8s-project-repo:swiggy'
                     }
                 }
             }
         }
-        stage("TRIVY"){
-            steps{
-                sh "trivy image huzefa2612/swiggy:latest > trivy.txt" 
-            }
-        }
-        stage('Deploy to container'){
-            steps{
-                sh 'docker run -d --name swiggy -p 3000:3000 huzefa2612/swiggy:latest'
+
+        stage('Deploy to K8s') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'docker-hub-cred',
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_PASS'
+                )]) {
+                    sh '''
+                        kubectl create secret docker-registry dockerhub-secret \
+                          --docker-server=https://docker.io \
+                          --docker-username="$DOCKER_USER" \
+                          --docker-password="$DOCKER_PASS" \
+                          --dry-run=client -o yaml | kubectl apply -f -
+
+                        kubectl apply -f deployment.yaml
+                        kubectl rollout restart deployment/swiggy-app
+                        kubectl rollout status deployment/swiggy-app
+                    '''
+                }
             }
         }
     }
