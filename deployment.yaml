@@ -12,6 +12,8 @@ spec:
       labels:
         app: swiggy
     spec:
+      imagePullSecrets:
+        - name: dockerhub-secret
       containers:
         - name: swiggy
           image: huzefa2612/k8s-project-repo:swiggy-v1
